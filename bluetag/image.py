@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from bluetag.screens import get_screen_profile
 
@@ -36,10 +36,19 @@ def _ensure_image(source: Image.Image | str | Path) -> Image.Image:
     return Image.open(source)
 
 
+def _palette_image() -> Image.Image:
+    pal = Image.new("P", (1, 1))
+    flat = PALETTE.astype(np.uint8).flatten().tolist()
+    pal.putpalette(flat + [0] * (768 - len(flat)))
+    return pal
+
+
 def quantize(
     img: Image.Image,
     flip: bool = True,
     size: tuple[int, int] = (WIDTH, HEIGHT),
+    dither: bool = False,
+    fit: bool = False,
 ) -> np.ndarray:
     """
     将图像量化为 4 色索引数组。
@@ -48,14 +57,23 @@ def quantize(
         img: PIL Image (任意尺寸/模式)
         flip: 水平翻转
         size: 目标尺寸
+        dither: 使用 Floyd-Steinberg 抖动 (适合照片；文字/图表保持 False)
+        fit: 保持宽高比居中裁剪，而不是直接拉伸
 
     Returns:
         np.ndarray shape=(pixels,) dtype=uint8, 值 0-3
     """
     width, height = size
-    img = img.convert("RGB").resize((width, height), Image.LANCZOS)
+    img = img.convert("RGB")
+    if fit:
+        img = ImageOps.fit(img, (width, height), Image.LANCZOS)
+    else:
+        img = img.resize((width, height), Image.LANCZOS)
     if flip:
         img = img.transpose(Image.FLIP_LEFT_RIGHT)
+    if dither:
+        q = img.quantize(palette=_palette_image(), dither=Image.Dither.FLOYDSTEINBERG)
+        return np.array(q, dtype=np.uint8).reshape(-1)
     pixels = np.array(img, dtype=np.float32).reshape(-1, 3)
     dists = np.linalg.norm(pixels[:, None, :] - PALETTE[None, :, :], axis=2)
     return dists.argmin(axis=1).astype(np.uint8)

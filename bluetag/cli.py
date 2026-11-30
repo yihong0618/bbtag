@@ -124,8 +124,11 @@ def _layer_progress(layer_name: str, sent: int, total: int):
 def _build_frame_preview_and_payload(
     img: Image.Image,
     profile: ScreenProfile,
+    photo: bool = False,
 ) -> tuple[Image.Image, bytes]:
-    indices = quantize(img, flip=profile.mirror, size=profile.size)
+    indices = quantize(
+        img, flip=profile.mirror, size=profile.size, dither=photo, fit=photo
+    )
     preview = indices_to_image(indices, size=profile.size)
     data_2bpp = pack_2bpp(indices)
     return preview, data_2bpp
@@ -246,7 +249,9 @@ def cmd_push(args):
     img = Image.open(args.image)
 
     if profile.transport == "frame":
-        preview, data_2bpp = _build_frame_preview_and_payload(img, profile)
+        preview, data_2bpp = _build_frame_preview_and_payload(
+            img, profile, photo=not args.no_dither
+        )
         preview.show()
 
         async def _push():
@@ -280,6 +285,10 @@ def cmd_push(args):
             if not ok:
                 print("❌ 发送失败")
             return ok
+
+    if args.preview_only:
+        print("仅预览模式，不推送")
+        return
 
     asyncio.run(_push())
 
@@ -439,6 +448,14 @@ def main():
     push_p.add_argument("--screen", default=None, help=screen_help)
     push_p.add_argument(
         "--interval", "-i", type=int, help="包间隔 (ms，默认按屏幕选择)"
+    )
+    push_p.add_argument(
+        "--no-dither",
+        action="store_true",
+        help="关闭抖动和等比裁剪 (适合纯色图形/文字截图)",
+    )
+    push_p.add_argument(
+        "--preview-only", action="store_true", help="仅生成预览图，不推送"
     )
 
     text_p = sub.add_parser("text", help="推送文字到设备 (自动排版)")
